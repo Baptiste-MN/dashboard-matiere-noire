@@ -217,9 +217,20 @@ function coutExternes(pid){
   return {cout:l.reduce((s,x)=>s+(Number(x.montant)||0),0),
           jours:l.reduce((s,x)=>s+(Number(x.jours)||0),0),lignes:l};
 }
+/* Facturation : un total HT saisi par projet, refacturations comprises. */
+function facture(pid){
+  const f=((PRIVE.factures||{})[pid]);
+  if(Array.isArray(f)){ const v=f.filter(x=>x&&x.statut!=='brouillon'); return {total:v.length?v.reduce((s,x)=>s+(Number(x.montant)||0),0):null,note:''}; }
+  return {total:(f&&f.total!=null&&f.total!=='')?Number(f.total):null, note:(f&&f.note)||''};
+}
+const estLivre=p=>p&&(p.statut==='livre'||p.statut==='livré');
 function bilan(pid){
-  const ca=caSigne(pid), c=conso(pid);
+  const vendu=caSigne(pid), fac=facture(pid), c=conso(pid);
   const d=coutDirection(pid), x=coutExternes(pid);
+  // Règle : dès qu'un total facturé est saisi, il devient le CA ; sinon, le devis.
+  // Toutes les dépenses restent en coût : les refacturations sont dans le total facturé.
+  const surFacture=fac.total!=null;
+  const ca=surFacture?fac.total:vendu;
   const dv=(PRIVE.devis||{})[pid]||{};
   const p0=P[pid]||{};
   // deux mesures de la part salariee, jamais fusionnees en silence
@@ -236,7 +247,7 @@ function bilan(pid){
   let fiab='ok';
   if(ca&&!dispoTT&&!dispoXL) fiab='cout-absent';
   else if(!ca&&c.fact) fiab='ca-absent';
-  return {ca,cout,interne,dir:d,ext:x,marge,tx:(p.proBono||!ca)?null:marge/ca*100,conso:c,fiab,
+  return {ca,vendu,fac,surFacture,ecartFacture:surFacture?fac.total-vendu:null,cout,interne,dir:d,ext:x,marge,tx:(p.proBono||!ca)?null:marge/ca*100,conso:c,fiab,
           tt,xl,dispoTT,dispoXL,choix, ecart:(dispoTT&&dispoXL)?tt-xl:null,
           source: choix==='excel'?'tableau de bord':'time tracking'};
 }
@@ -354,7 +365,8 @@ function vueGlobale(){
 
   $('#view').innerHTML=`
   <div class="kpi">
-    <div>CA signé<span>${eur(ca)}</span></div>
+    <div>CA retenu<span>${eur(ca)}</span></div>
+    <div>Livrés sans total facturé<span class="${rows.filter(r=>estLivre(r.p)&&!r.b.surFacture).length?'warn':''}">${rows.filter(r=>estLivre(r.p)&&!r.b.surFacture).length}</span></div>
     <div>Équipe salariée<span>${eur(fiables.reduce((s,r)=>s+r.b.interne,0))}</span></div>
     <div>Direction<span>${eur(fiables.reduce((s,r)=>s+r.b.dir.cout,0))}</span></div>
     <div>Prestataires &amp; achats<span>${eur(fiables.reduce((s,r)=>s+r.b.ext.cout,0))}</span></div>
@@ -406,7 +418,7 @@ function vueGlobale(){
   <h2>Projets</h2>
   <div class="card"><table>
     <thead><tr><th>Projet</th><th>Client</th><th>Statut</th>
-      <th class="n">CA signé</th><th class="n">Salariés</th><th class="n">Direction</th><th class="n">Externes</th><th class="n">Coût total</th><th class="n">Marge</th>
+      <th class="n">CA</th><th class="n">Salariés</th><th class="n">Direction</th><th class="n">Externes</th><th class="n">Coût total</th><th class="n">Marge</th>
       <th class="n">Taux</th><th style="width:90px">&nbsp;</th>
       <th class="n" title="Jours retenus pour la rentabilité">Jours</th>
       <th class="n" title="Jours réellement saisis, si différent">dont saisis</th></tr></thead>
@@ -419,7 +431,7 @@ function vueGlobale(){
    (()=>{const x=detail(p.id);return (x.n&&x.couvert<0.9)?'<span class="tag">détail partiel</span>':'';})()}</td>
         <td class="mut">${esc(p.client||'—')}</td>
         <td class="st ${p.statut==='actif'?'encours':''}">${esc(STATUTS[p.statut]||p.statut)}</td>
-        <td class="n">${b.ca?eur(b.ca):'—'}</td>
+        <td class="n" title="${b.surFacture?'Total facturé — devis '+eur(b.vendu):'Devis'}">${b.ca?eur(b.ca):'—'}${b.surFacture?' <span class="tag">f</span>':''}</td>
         <td class="n mut">${b.interne?eur(b.interne):'—'}</td>
         <td class="n mut">${b.dir.cout?eur(b.dir.cout):'<span class="warn">—</span>'}</td>
         <td class="n mut">${b.ext.cout?eur(b.ext.cout):'—'}</td>
@@ -446,7 +458,9 @@ function vueProjet(){
   <h2 style="margin-top:12px">${esc(p.nom)}${p.proBono?'<span class="tag">pro bono</span>':''}</h2>
   <p class="hint">${esc(p.client||'client non renseigné')} · ${esc(STATUTS[p.statut]||p.statut)}${p.premierMois?` · temps de ${p.premierMois} à ${p.dernierMois}`:''}</p>
   <div class="kpi">
-    <div>CA signé<span>${b.ca?eur(b.ca):'—'}</span></div>
+    <div>Vendu<span>${b.vendu?eur(b.vendu):'—'}</span></div>
+    <div>Facturé<span class="${!b.surFacture&&estLivre(P[sel])?'warn':''}">${b.surFacture?eur(b.fac.total):(estLivre(P[sel])?'à saisir':'—')}</span></div>
+    ${b.surFacture?`<div>Écart devis / facture<span class="${b.ecartFacture<0?'neg':'pos'}">${b.ecartFacture>=0?'+':''}${eur(b.ecartFacture)}</span></div>`:''}
     <div>Coût total<span>${eur(b.cout)}</span></div>
     <div>Marge<span class="${cls(b.tx)}">${b.marge==null?'—':eur(b.marge)}</span></div>
     <div>Taux<span class="${cls(b.tx)}">${pct(b.tx)}</span></div>
@@ -525,6 +539,12 @@ function vueProjet(){
         </tbody></table></div>
       </div>
 
+      <div class="sec"><h3>Facturation</h3>
+        <div class="card" style="padding:10px 12px">${b.surFacture
+          ?`<strong>${eur(b.fac.total)}</strong> facturés HT${b.fac.note?` — comprend ${esc(b.fac.note)}`:''}`
+          :`<span class="mut">Aucun total facturé. Saisie dans l’administration, fiche du projet.</span>`}</div>
+      </div>
+
       <div class="sec"><h3>Prestataires, forfaits et achats</h3>
         <p class="hint" style="margin:0 0 8px">Jamais présents dans le time tracking. Saisis à la main dans l'administration.</p>
         <div class="card"><table>
@@ -550,7 +570,10 @@ function vueProjet(){
           <tr><td>Direction</td><td class="n">${eur(b.dir.cout)}</td></tr>
           <tr><td>Prestataires &amp; achats</td><td class="n">${eur(b.ext.cout)}</td></tr>
           <tr><td><strong>Coût total</strong></td><td class="n"><strong>${eur(b.cout)}</strong></td></tr>
-          <tr><td>Chiffre d'affaires signé</td><td class="n">${eur(b.ca)}</td></tr>
+          <tr><td>Chiffre d'affaires ${b.surFacture?'<span class="tag">facturé</span>':'<span class="tag">devis</span>'}</td><td class="n">${eur(b.ca)}</td></tr>
+          ${b.surFacture?`<tr><td class="mut" style="padding-left:22px">devis ${eur(b.vendu)} · écart ${b.ecartFacture>=0?'+':''}${eur(b.ecartFacture)}${b.fac.note?' · comprend '+esc(b.fac.note):''}</td><td></td></tr>`
+            :`<tr><td class="mut" style="padding-left:22px">marge provisoire sur devis : les refacturations ne seront comptées qu'avec le total facturé</td><td></td></tr>`}
+
           <tr><td><strong>Marge</strong></td><td class="n ${cls(b.tx)}"><strong>${b.marge==null?'—':eur(b.marge)} · ${pct(b.tx)}</strong></td></tr>
         </tbody></table></div>
       </div>
