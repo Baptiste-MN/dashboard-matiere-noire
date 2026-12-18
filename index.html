@@ -78,6 +78,13 @@ th.sub{font-size:9px;letter-spacing:.04em;padding-top:0;border-bottom:1px solid 
 .back{border:0;background:none;color:var(--ink2);cursor:pointer;padding:0;font-size:13px}
 .back:hover{color:var(--ink)}
 .grid2{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(430px,1fr))}
+.onglets{display:flex;gap:2px;margin-left:8px}
+.ong{border:0;background:none;padding:5px 10px;cursor:pointer;font-size:13px;color:var(--ink3);border-bottom:2px solid transparent}
+.ong.on{color:var(--ink);border-bottom-color:var(--ink)}
+#nb-cl{font-family:var(--mono);font-size:10px;color:var(--warn)}
+.conf{font-family:var(--mono);font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;border:1px solid var(--rule);border-radius:2px;padding:0 5px}
+.conf.sur{border-color:var(--pos);color:var(--pos)} .conf.app{border-color:var(--warn);color:var(--warn)} .conf.ded{color:var(--ink3)}
+tr.deja td{color:var(--ink3)}
 .filtres{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px;font-size:13px}
 .filtres label{font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);display:flex;align-items:center;gap:6px}
 .filtres .chk{text-transform:none;letter-spacing:0;font-family:var(--sans);font-size:13px;color:var(--ink2)}
@@ -92,6 +99,7 @@ th.tri{cursor:pointer;user-select:none} th.tri:hover{color:var(--ink)} th.tri.on
 <header>
   <h1>Rentabilité</h1>
   <span class="sub" id="me">…</span>
+  <nav class="onglets"><button class="ong on" data-vue="projets">Projets</button><button class="ong" data-vue="annees">Années à classer <span id="nb-cl"></span></button></nav>
   <span class="spacer"></span>
   <input id="q" placeholder="Rechercher un projet…" style="min-width:210px">
   <select id="fs"></select>
@@ -104,7 +112,7 @@ th.tri{cursor:pointer;user-select:none} th.tri:hover{color:var(--ink)} th.tri.on
 
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import {getDatabase,ref,onValue,set} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
+import {getDatabase,ref,onValue,set,update} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged}
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
@@ -327,6 +335,95 @@ function anneeDe(p){
   m=n.match(/(?:^|\s)(2[0-9])$/); if(m) return {a:'20'+m[1],src:'nom',fin:null};
   return {a:null,src:null,fin:null};
 }
+/* ══════ classement des années d'après la Dropbox ══════
+   Relevé de 03_PROJETS du 18/12/2026 : à la racine et dans _ONGOING = 2026 ;
+   _ARCHIVES/_AAAA = AAAA ; _ONGOING/_ARCHIVES = sans année (« ? »). */
+const DROPBOX=[["MM6 FW27", "2026", "03_PROJETS"], ["PUCCI 2027", "2026", "03_PROJETS"], ["POL - MUDAM", "2026", "03_PROJETS"], ["FLOWDAN ALBUM REALEASE", "2026", "03_PROJETS"], ["THEO MERCIER - BRANCUSI", "2026", "03_PROJETS"], ["DEKMANTEL_27", "2026", "03_PROJETS"], ["NIKE RADICAL", "2026", "03_PROJETS"], ["MATIÈRES FÉCALES FW27", "2026", "03_PROJETS"], ["YEAT X ROXY", "2026", "03_PROJETS"], ["BAD GYAL", "2026", "03_PROJETS"], ["TOM FORD FW27", "2026", "03_PROJETS"], ["META X LOUVRE", "2026", "03_PROJETS"], ["HERMES - CITY OF CRAFT", "2026", "03_PROJETS"], ["OTTOLINGER FW27", "2026", "03_PROJETS"], ["POL - BOURSE ROTUNDA 2027", "2026", "03_PROJETS"], ["RYOJI IKEDA - BOURSE 2027", "2026", "03_PROJETS"], ["Y-3 FW27", "2026", "03_PROJETS"], ["POL - BIENNALE D'ATHÈNE", "2026", "03_PROJETS"], ["SKRILLEX ALL", "2026", "03_PROJETS"], ["SK CLUB", "2026", "03_PROJETS/_ONGOING"], ["BALENCIAGA PROPHECIE", "2026", "03_PROJETS/_ONGOING"], ["ILL STUDIO", "2026", "03_PROJETS/_ONGOING"], ["SKRILLEX", "2026", "03_PROJETS/_ONGOING"], ["CLUB 82", "2026", "03_PROJETS/_ONGOING"], ["LAJARTHE STUDIO", "2026", "03_PROJETS/_ONGOING"], ["POL STUDIO", "2026", "03_PROJETS/_ONGOING"], ["SKRILLEX - FLEMINGTON", "2026", "03_PROJETS/SKRILLEX ALL"], ["SKRILLEX - STADIUM", "2026", "03_PROJETS/SKRILLEX ALL"], ["SKRILLEX - THE DOMAIN", "2026", "03_PROJETS/SKRILLEX ALL"], ["SKRILLEX - FLUSHING MEADOWS", "2026", "03_PROJETS/SKRILLEX ALL"], ["TOM FORD SS27", "2026", "_ARCHIVES/_2026"], ["RABANNE", "2026", "_ARCHIVES/_2026"], ["MAGAZINE LIVE OPEN-AIR", "2026", "_ARCHIVES/_2026"], ["GASWORKS", "2026", "_ARCHIVES/_2026"], ["CHANEL HH26", "2026", "_ARCHIVES/_2026"], ["POISSON VOLANT", "2026", "_ARCHIVES/_2026"], ["MATIÈRES FECALES SS27", "2026", "_ARCHIVES/_2026"], ["Y-3 SS27", "2026", "_ARCHIVES/_2026"], ["PUCCI SS26", "2026", "_ARCHIVES/_2026"], ["VECTOR SHOWCASE", "2026", "_ARCHIVES/_2026"], ["DEKMANTEL - 2026", "2026", "_ARCHIVES/_2026"], ["Y-3 FW26", "2026", "_ARCHIVES/_2026"], ["MATIÈRES FECALES FW26", "2026", "_ARCHIVES/_2026"], ["AP X ART BASEL 2026", "2026", "_ARCHIVES/_2026"], ["SKRILLEX - KRAFTWERK", "2026", "_ARCHIVES/_2026"], ["POL - BOROS 2026", "2026", "_ARCHIVES/_2026"], ["HERMES _ MYSTERY AT THE GROOMS", "2026", "_ARCHIVES/_2026"], ["DRUMSHEDS 2026", "2026", "_ARCHIVES/_2026"], ["POL - VILLA MEDICIS 2026", "2026", "_ARCHIVES/_2026"], ["P.INC - FONDATION LV", "2026", "_ARCHIVES/_2026"], ["C X M", "2026", "_ARCHIVES/_2026"], ["MM6 SS27", "2026", "_ARCHIVES/_2026"], ["MM6 FW26", "2026", "_ARCHIVES/_2026"], ["BASEL SOCIAL CLUB - BASEL 2026", "2026", "_ARCHIVES/_2026"], ["M", "2026", "_ARCHIVES/_2026"], ["NAVY PIER", "2026", "_ARCHIVES/_2026"], ["ERWAN - BIENNALE LYON 2026", "2026", "_ARCHIVES/_2026"], ["TOKYO JAZZ CLUB", "2026", "_ARCHIVES/_2026"], ["MAISON ENCLAVE", "2026", "_ARCHIVES/_2026"], ["ARCA ALBUM RELEASE", "2026", "_ARCHIVES/_2026"], ["COURREGES FW26", "2026", "_ARCHIVES/_2026"], ["AMASTUOLA", "2026", "_ARCHIVES/_2026"], ["QPS 2026", "2026", "_ARCHIVES/_2026"], ["TAKBE TRUSS", "2026", "_ARCHIVES/_2026"], ["MM6 PITTI UOMO", "2025", "_ARCHIVES/_2025"], ["DESIGUAL STUDIO 2025", "2025", "_ARCHIVES/_2025"], ["DEKMANTEL - 2025", "2025", "_ARCHIVES/_2025"], ["Y-3 FW25", "2025", "_ARCHIVES/_2025"], ["LDSS FW26", "2025", "_ARCHIVES/_2025"], ["APPLE MUSIC - CLIPSE", "2025", "_ARCHIVES/_2025"], ["MM6 SS26", "2025", "_ARCHIVES/_2025"], ["POL TABURET - SAO PAULO BIENNALE", "2025", "_ARCHIVES/_2025"], ["Y3 SS26", "2025", "_ARCHIVES/_2025"], ["LEMAIRE FW25 STORE INSTALLATION", "2025", "_ARCHIVES/_2025"], ["3070 RE EDIT", "2025", "_ARCHIVES/_2025"], ["COURREGES FW25", "2025", "_ARCHIVES/_2025"], ["FONDATION CARTIER OPENING", "2025", "_ARCHIVES/_2025"], ["MESSIKA SHOW 20 ANS", "2025", "_ARCHIVES/_2025"], ["POL TABURET_SCHINKEL", "2025", "_ARCHIVES/_2025"], ["MAGMA - 2 EDITION", "2025", "_ARCHIVES/_2025"], ["MOHAMED BOURROUISA - PAN", "2025", "_ARCHIVES/_2025"], ["H&M LONDON", "2025", "_ARCHIVES/_2025"], ["OTW X VANS", "2025", "_ARCHIVES/_2025"], ["COURREGES SS26", "2025", "_ARCHIVES/_2025"], ["ZALANDO X CNMI 2025", "2025", "_ARCHIVES/_2025"], ["DOHA FORUM 2025", "2025", "_ARCHIVES/_2025"], ["BLOOMBERG ART MILLS", "2025", "_ARCHIVES/_2025"], ["KALEIDOSCOPE - MANIFESTO 25", "2025", "_ARCHIVES/_2025"], ["YSEULT - TOUR", "2025", "_ARCHIVES/_2025"], ["COURREGES SUMMER CLUB 2025", "2025", "_ARCHIVES/_2025"], ["AP X ART BASEL 2025", "2025", "_ARCHIVES/_2025"], ["KEINEMUSIK - COACHELLA", "2025", "_ARCHIVES/_2025"], ["MM6 FW25", "2025", "_ARCHIVES/_2025"], ["TAKBE_ZARA", "2025", "_ARCHIVES/_2025"], ["JPG X LDSS FW26", "2025", "_ARCHIVES/_2025"], ["MONCLER X MERCREDES NY", "2025", "_ARCHIVES/_2025"], ["WOOLMARK PRIZE 2025", "2025", "_ARCHIVES/_2025"], ["TRAUMA - ART BASEL 2025", "2025", "_ARCHIVES/_2025"], ["CARTIER - EN EQUILIBRE", "2025", "_ARCHIVES/_2025"], ["KEINEMUSIK - TEMPELHOF", "2025", "_ARCHIVES/_2025"], ["DRUMSHED", "2025", "_ARCHIVES/_2025"], ["ROBERT HOOD - BOURSE", "2025", "_ARCHIVES/_2025"], ["JPG SS26", "2025", "_ARCHIVES/_2025"], ["TIME SS24", "2024", "_ARCHIVES/_2024"], ["MONCLER GENIUS SH 24", "2024", "_ARCHIVES/_2024"], ["0.93 LAB COMICO", "2024", "_ARCHIVES/_2024"], ["LIVE EMMA_MN", "2024", "_ARCHIVES/_2024"], ["MIAOU SS24", "2024", "_ARCHIVES/_2024"], ["PISTOLETTO - METROCUBO", "2024", "_ARCHIVES/_2024"], ["COPERNI X PUMA", "2024", "_ARCHIVES/_2024"], ["CARTIER_EOY24", "2024", "_ARCHIVES/_2024"], ["HYERES NDF", "2024", "_ARCHIVES/_2024"], ["ALYX X AUDEMARS PIGUET", "2024", "_ARCHIVES/_2024"], ["CHAUMET NBS", "2024", "_ARCHIVES/_2024"], ["COURREGES MY THERESA", "2024", "_ARCHIVES/_2024"], ["LEMAIRE FW24", "2024", "_ARCHIVES/_2024"], ["COURRÈGES _ JPG", "2024", "_ARCHIVES/_2024"], ["NIKE - BLUE REVOLVER", "2024", "_ARCHIVES/_2024"], ["V:E - MAL", "2024", "_ARCHIVES/_2024"], ["KALEIDOSCOPE MANIFESTO 24", "2024", "_ARCHIVES/_2024"], ["POSITIVE EDUCATION", "2024", "_ARCHIVES/_2024"], ["MM6", "2024", "_ARCHIVES/_2024"], ["DEKMANTEL 2024", "2024", "_ARCHIVES/_2024"], ["B&H FURNITURE", "2024", "_ARCHIVES/_2024"], ["Y-3 ATELIER", "2024", "_ARCHIVES/_2024"], ["COURREGES FW24", "2024", "_ARCHIVES/_2024"], ["COURREGES SS25", "2024", "_ARCHIVES/_2024"], ["ARCA BOURSE", "2024", "_ARCHIVES/_2024"], ["PHOEBE PHILO SHOWROOM SS25", "2024", "_ARCHIVES/_2024"], ["FONDATION CARTIER", "2024", "_ARCHIVES/_2024"], ["AIMKO - AUDEMARS PIGUET", "2024", "_ARCHIVES/_2024"], ["MUGLER SS24", "2024", "_ARCHIVES/_2024"], ["Y-3 SS25", "2024", "_ARCHIVES/_2024"], ["CONVERSE MOMENTUM", "2024", "_ARCHIVES/_2024"], ["COURREGES X FANTASTIC MAN", "2024", "_ARCHIVES/_2024"], ["VETEMENT SS25", "2024", "_ARCHIVES/_2024"], ["GIVENCHY FW24", "2024", "_ARCHIVES/_2024"], ["RAINS _ GL", "2024", "_ARCHIVES/_2024"], ["DESIGUAL SS25", "2024", "_ARCHIVES/_2024"], ["AMOMENTO", "2024", "_ARCHIVES/_2024"], ["JORDAN JO", "2024", "_ARCHIVES/_2024"], ["ANY HUBLOT WW", "2024", "_ARCHIVES/_2024"], ["INANNA", "2024", "_ARCHIVES/_2024"], ["COURREGES PARTY FW24", "2024", "_ARCHIVES/_2024"], ["JAMES TURRELL _ GAGOSIAN", "2024", "_ARCHIVES/_2024"], ["PALM ANGELS EXPO", "2024", "_ARCHIVES/_2024"], ["EMMADJ REWIRE - 2025", "?", "_ONGOING/_ARCHIVES"], ["AUDEMART PIGUET - TABLEAUX MECANIQUES", "?", "_ONGOING/_ARCHIVES"], ["GATE", "?", "_ONGOING/_ARCHIVES"], ["POL BED BUGS", "?", "_ONGOING/_ARCHIVES"], ["JEAN NOUVEL - BERLIN", "?", "_ONGOING/_ARCHIVES"], ["LOMBARD ODIER", "?", "_ONGOING/_ARCHIVES"], ["HERMES BINGO", "?", "_ONGOING/_ARCHIVES"], ["CHANEL ICONS", "?", "_ONGOING/_ARCHIVES"], ["PHANTASM 10 ANS", "?", "_ONGOING/_ARCHIVES"], ["DRAGON", "?", "_ONGOING/_ARCHIVES"], ["G STAR FW26", "?", "_ONGOING/_ARCHIVES"]];
+const nk=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+const DBX={}, DBXc={};
+DROPBOX.push(['MONCLER X MERCEDES NY','2025','_ARCHIVES/_2025']);   // dossier orthographié « MERCREDES »
+DROPBOX.forEach(([n,a,ou])=>{ DBX[nk(n)]={n,a,ou}; DBXc[nk(n).replace(/ /g,'')]={n,a,ou}; });
+const aliasDe=p=>{ let a=p.aliases||p.alias||[]; if(!Array.isArray(a)) a=typeof a==='object'?Object.values(a):[a]; return a.map(String); };
+function propAnnee(p){
+  const noms=[p.nom].concat(aliasDe(p)).filter(Boolean);
+  for(const n of noms){
+    const h=DBX[nk(n)]||DBXc[nk(n).replace(/ /g,'')];
+    if(h&&h.a!=='?') return {a:h.a,conf:'sur',why:'Dropbox · '+h.ou+'/'+h.n};
+  }
+  // approchant : un nom de dossier contenu dans le nom du projet (ou l'inverse), une seule année possible
+  const pt=new Set(nk(p.nom).split(' ')), c=[];
+  Object.values(DBX).forEach(h=>{
+    if(h.a==='?') return;
+    const ft=new Set(nk(h.n).split(' '));
+    const [pe,gr]=ft.size<=pt.size?[ft,pt]:[pt,ft];
+    if(pe.size&&[...pe].every(t=>gr.has(t))&&(pe.size>=2||[...pe].join(' ').length>=6)) c.push(h);
+  });
+  const ans=[...new Set(c.map(h=>h.a))];
+  const y=anneeDe({...p,annee:null});
+  if(ans.length===1){
+    const doute=y.a&&y.src!=='nom'&&y.a!==ans[0];      // le temps saisi dit autre chose : à trancher, non coché
+    return {a:ans[0],conf:'app',doute,why:'Dropbox approchant · '+c.map(h=>h.ou+'/'+h.n).slice(0,2).join(' · ')
+      +(doute?' · ⚠ temps saisi en '+y.a:'')};
+  }
+  if(y.a) return {a:y.a,conf:'ded',why:{temps:'dernier temps saisi',devis:'date du dernier devis',import:'import',nom:'année lue dans le nom'}[y.src]
+    +(c.length?' · Dropbox ambigu ('+ans.join(', ')+')':'')};
+  return {a:'',conf:'',why:c.length?'Dropbox ambigu ('+ans.join(', ')+')':'introuvable'};
+}
+let VUE='projets', CL={}, CLfiltre='reste';
+const aClasser=()=>Object.values(P).filter(p=>p&&p.id&&p.statut!=='interne');
+function majCompteur(){
+  const n=aClasser().filter(p=>!p.annee).length;
+  const e=$('#nb-cl'); if(e) e.textContent=n?'('+n+')':'';
+}
+function vueAnnees(){
+  const ORD={'':0,ded:1,app:2,sur:3};
+  const rows=aClasser().map(p=>{
+    const pr=propAnnee(p);
+    if(!(p.id in CL)) CL[p.id]={a:p.annee?String(p.annee):pr.a, ok:!p.annee&&!!pr.a&&!pr.doute};
+    return {p,pr,c:CL[p.id]};
+  }).filter(r=>CLfiltre==='tous'||!r.p.annee)
+    .sort((x,y)=>(ORD[x.pr.conf]-ORD[y.pr.conf])||(x.p.nom||'').localeCompare(y.p.nom||'','fr'));
+  const nb=rows.filter(r=>r.c.ok&&r.c.a!==String(r.p.annee||'')).length;
+  const ANS=['2027','2026','2025','2024','2023'];
+  $('#view').innerHTML=`
+  <h2>Années à classer</h2>
+  <p class="hint">Proposition faite d'après la Dropbox (racine de 03_PROJETS et _ONGOING = 2026, _ARCHIVES/_AAAA = AAAA),
+    sinon d'après le dernier temps saisi ou le nom. <strong>Rien n'est écrit tant que tu n'as pas cliqué sur Enregistrer.</strong>
+    Seul le champ « année » des projets cochés est modifié, rien d'autre.</p>
+  <div class="filtres">
+    <label>Afficher <select id="cl-f">${[['reste','Sans année'],['tous','Tous les projets']].map(([v,l])=>`<option value="${v}"${v===CLfiltre?' selected':''}>${l}</option>`).join('')}</select></label>
+    <button class="btn" id="cl-tout">Tout cocher</button><button class="btn" id="cl-rien">Tout décocher</button>
+    <button class="btn p" id="cl-ok"${nb?'':' disabled'}>Enregistrer ${nb} année${nb>1?'s':''}</button>
+    <span class="compte">${rows.length} projet${rows.length>1?'s':''} · <span class="conf sur">Dropbox</span> sûr · <span class="conf app">approchant</span> à vérifier · <span class="conf ded">déduit</span> sans dossier Dropbox</span>
+  </div>
+  <div class="card"><table>
+    <thead><tr><th style="width:30px"></th><th>Projet</th><th>Statut</th><th>Actuelle</th><th>Proposée</th><th>Source</th></tr></thead>
+    <tbody>${rows.map(({p,pr,c})=>`<tr class="${p.annee&&c.a===String(p.annee)?'deja':''}">
+      <td><input type="checkbox" data-cl-ok="${esc(p.id)}"${c.ok?' checked':''}></td>
+      <td>${esc(p.nom)}${p.archive?'<span class="tag">archivé</span>':''}</td>
+      <td class="st">${esc(STATUTS[p.statut]||p.statut||'')}</td>
+      <td class="n mut">${p.annee?esc(p.annee):'—'}</td>
+      <td><select data-cl-a="${esc(p.id)}"><option value="">—</option>${[...new Set(ANS.concat(c.a?[c.a]:[]))].sort().reverse().map(a=>`<option${a===c.a?' selected':''}>${a}</option>`).join('')}</select></td>
+      <td>${pr.conf?`<span class="conf ${pr.conf}">${pr.conf==='sur'?'Dropbox':pr.conf==='app'?'approchant':'déduit'}</span> `:''}<span class="mut" style="font-size:12px">${esc(pr.why)}</span></td>
+    </tr>`).join('')||'<tr><td colspan="6" class="empty">Tous les projets ont une année.</td></tr>'}</tbody>
+  </table></div>`;
+  $('#cl-f').onchange=e=>{CLfiltre=e.target.value;render();};
+  $('#cl-tout').onclick=()=>{rows.forEach(r=>{if(r.c.a) r.c.ok=true;});render();};
+  $('#cl-rien').onclick=()=>{rows.forEach(r=>r.c.ok=false);render();};
+  document.querySelectorAll('[data-cl-ok]').forEach(el=>el.onchange=()=>{CL[el.dataset.clOk].ok=el.checked;render();});
+  document.querySelectorAll('[data-cl-a]').forEach(el=>el.onchange=()=>{const c=CL[el.dataset.clA];c.a=el.value;c.ok=true;render();});
+  $('#cl-ok').onclick=async()=>{
+    const maj={}; let n=0;
+    rows.forEach(({p,c})=>{ if(c.ok&&c.a!==String(p.annee||'')){ maj[p.id+'/annee']=c.a?Number(c.a):null; n++; } });
+    if(!n) return;
+    if(!confirm(`Enregistrer l'année de ${n} projet${n>1?'s':''} ?\n\nSeul le champ « année » est écrit.`)) return;
+    try{ await update(ref(db,ROOT+'/projects'),maj);
+         Object.keys(maj).forEach(k=>{const id=k.split('/')[0]; if(CL[id]) CL[id].ok=false;});
+         status(n+' année'+(n>1?'s':'')+' enregistrée'+(n>1?'s':'')+' · '+new Date().toLocaleTimeString('fr-FR'),'ok'); }
+    catch(e){ status('Non enregistré : '+e.message,'err'); }
+  };
+}
+
 const TRIS={ca:'CA',tx:'Marge %',marge:'Marge €',cout:'Coût total',fin:'Date de fin',nom:'Nom',jours:'Jours'};
 function cleTri(r){
   switch(F.tri){
@@ -464,8 +561,13 @@ function graphe(rows){
 /* ══════ rendu ══════ */
 function render(){
   if(!user){$('#view').innerHTML='<div class="empty">Connectez-vous pour accéder aux données de rentabilité.</div>';return;}
+  majCompteur();
+  document.querySelectorAll('.ong').forEach(b=>b.classList.toggle('on',b.dataset.vue===VUE));
+  $('#q').style.display=$('#fs').style.display=VUE==='annees'?'none':'';
+  if(VUE==='annees') return vueAnnees();
   sel?vueProjet():vueGlobale();
 }
+document.querySelectorAll('.ong').forEach(b=>b.onclick=()=>{VUE=b.dataset.vue;sel=null;render();window.scrollTo(0,0);});
 function fillFiltre(){
   $('#fs').innerHTML='<option value="">Tous les statuts</option>'+
     Object.entries(STATUTS).map(([v,l])=>`<option value="${v}"${v===fs?' selected':''}>${l}</option>`).join('');
