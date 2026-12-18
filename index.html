@@ -78,6 +78,11 @@ th.sub{font-size:9px;letter-spacing:.04em;padding-top:0;border-bottom:1px solid 
 .back{border:0;background:none;color:var(--ink2);cursor:pointer;padding:0;font-size:13px}
 .back:hover{color:var(--ink)}
 .grid2{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(430px,1fr))}
+.filtres{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 16px;font-size:13px}
+.filtres label{font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);display:flex;align-items:center;gap:6px}
+.filtres .chk{text-transform:none;letter-spacing:0;font-family:var(--sans);font-size:13px;color:var(--ink2)}
+.filtres .compte{font-family:var(--mono);font-size:11px;color:var(--ink3);margin-left:auto}
+th.tri{cursor:pointer;user-select:none} th.tri:hover{color:var(--ink)} th.tri.on{color:var(--ink)}
 .note{font-size:12px;color:var(--ink2);background:#FFFDF6;border:1px solid var(--rule);
   border-radius:3px;padding:9px 11px;margin-bottom:14px}
 </style>
@@ -184,6 +189,11 @@ const CAPPES=new Set(['CDI','CDD','Alternance','Stage']); // 8 h/jour ; freelanc
 const STATUTS={actif:'Actif',livre:'Livré',lead:'Lead',annule:'Annulé',a_classer:'À classer',interne:'Interne'};
 
 let P={},PE=[],T={},PRIVE={},user=null,sel=null,fq='',fs='actif';
+/* filtres et tri de la liste — mémorisés dans ce navigateur seulement */
+const F0={annee:'',client:'',tri:'ca',sens:-1,sous:false};
+let F={...F0};
+try{ const m=JSON.parse(localStorage.getItem('mn_renta_filtres')||'null'); if(m){F={...F0,...m}; if(m.fs!==undefined) fs=m.fs;} }catch(e){}
+const memo=()=>{ try{ localStorage.setItem('mn_renta_filtres',JSON.stringify({...F,fs})); }catch(e){} };
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -289,6 +299,54 @@ function facture(pid){
   return {total:(f&&f.total!=null&&f.total!=='')?Number(f.total):null, note:(f&&f.note)||''};
 }
 const estLivre=p=>p&&(p.statut==='livre'||p.statut==='livré');
+
+/* ══════ année d'un projet ══════
+   Année de fin, dans cet ordre : champ « annee » s'il existe, dernier mois de temps saisi,
+   date du dernier devis signé, dernierMois importé, sinon déduite du nom (2025, FW26, SS27…).
+   Convention saisons : FWaa → show en janvier/février 20aa ; SSaa → show en juin 20(aa−1). */
+let _fin=null;
+function finDe(pid){
+  if(!_fin){ _fin={};
+    Object.entries(T).forEach(([mois,gens])=>Object.values(gens||{}).forEach(projs=>{
+      Object.entries(projs||{}).forEach(([id,j])=>{ if(j&&Object.values(j).some(v=>v)) if(!_fin[id]||mois>_fin[id]) _fin[id]=mois; });
+    }));
+  }
+  return _fin[pid]||null;
+}
+function anneeDe(p){
+  if(p.annee) return {a:String(p.annee),src:'saisie',fin:null};
+  const t=finDe(p.id); if(t) return {a:t.slice(0,4),src:'temps',fin:t};
+  const dv=((PRIVE.devis||{})[p.id]||{}).devis||[];
+  const d=arr(dv).filter(x=>x&&x.date&&x.signe!==false&&!x.archive).map(x=>x.date).sort().pop();
+  if(d) return {a:d.slice(0,4),src:'devis',fin:d.slice(0,7)};
+  if(p.dernierMois) return {a:p.dernierMois.slice(0,4),src:'import',fin:p.dernierMois};
+  const n=(p.nom||'').toUpperCase();
+  let m=n.match(/\b(20\d\d)\b/); if(m) return {a:m[1],src:'nom',fin:null};
+  m=n.match(/\b(FW|AW|SS|PF|RESORT)\s?(\d\d)\b/);
+  if(m){ const y=2000+Number(m[2]); return {a:String(m[1]==='SS'?y-1:y),src:'nom',fin:null}; }
+  m=n.match(/(?:^|\s)(2[0-9])$/); if(m) return {a:'20'+m[1],src:'nom',fin:null};
+  return {a:null,src:null,fin:null};
+}
+const TRIS={ca:'CA',tx:'Marge %',marge:'Marge €',cout:'Coût total',fin:'Date de fin',nom:'Nom',jours:'Jours'};
+function cleTri(r){
+  switch(F.tri){
+    case 'tx':    return r.b.fiab==='ok'&&r.b.tx!=null?r.b.tx:null;
+    case 'marge': return r.b.marge;
+    case 'cout':  return r.b.cout;
+    case 'fin':   return r.y.fin||(r.y.a?r.y.a+'-00':null);
+    case 'nom':   return (r.p.nom||'').toLowerCase();
+    case 'jours': return r.b.conso.fact;
+    default:      return r.b.ca||0;
+  }
+}
+function trier(rows){
+  return rows.sort((x,y)=>{
+    const a=cleTri(x), b=cleTri(y);
+    if(a==null&&b==null) return 0; if(a==null) return 1; if(b==null) return -1;   // les vides toujours en bas
+    const c=typeof a==='string'?a.localeCompare(b,'fr'):a-b;
+    return c*F.sens;
+  });
+}
 function bilan(pid){
   const vendu=caSigne(pid), fac=facture(pid), c=conso(pid);
   const d=coutDirection(pid), x=coutExternes(pid);
@@ -364,7 +422,8 @@ function serie(idsProjets){
 }
 function graphe(rows){
   const ids=new Set(rows.map(r=>r.p.id));
-  const S=serie(ids);
+  let S=serie(ids);
+  if(/^\d{4}$/.test(F.annee||'')) S=S.filter(([k])=>k.startsWith(F.annee));   // année filtrée : le graphe s'y limite
   if(S.length<2) return '';
   const W=980,H=250,PL=64,PR=18,PT=16,PB=30;
   const maxC=Math.max(...S.map(([,v])=>v.cout))||1;
@@ -411,13 +470,24 @@ function fillFiltre(){
   $('#fs').innerHTML='<option value="">Tous les statuts</option>'+
     Object.entries(STATUTS).map(([v,l])=>`<option value="${v}"${v===fs?' selected':''}>${l}</option>`).join('');
 }
+function th(k,l,cls,title){
+  const on=F.tri===k;
+  return `<th class="tri${cls?' '+cls:''}${on?' on':''}" data-tri="${k}"${title?` title="${esc(title)}"`:''}>${esc(l)}${on?(F.sens<0?' ↓':' ↑'):''}</th>`;
+}
 function vueGlobale(){
-  const rows=Object.values(P).filter(p=>!p.archive&&p.statut!=='lead'&&p.statut!=='interne')
-    .filter(p=>!fs||p.statut===fs)
-    .filter(p=>!fq||(p.nom+' '+(p.client||'')).toLowerCase().includes(fq))
-    .map(p=>({p,b:bilan(p.id)}))
+  _fin=null;
+  const base=Object.values(P).filter(p=>!p.archive&&p.statut!=='lead'&&p.statut!=='interne')
+    .map(p=>({p,y:anneeDe(p)}));
+  const annees=[...new Set(base.map(r=>r.y.a).filter(Boolean))].sort().reverse();
+  const clients=[...new Set(base.map(r=>(r.p.client||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
+  const rows=trier(base
+    .filter(r=>!fs||r.p.statut===fs||(fs==='livre'&&estLivre(r.p)))
+    .filter(r=>!F.annee||(F.annee==='?'?!r.y.a:r.y.a===F.annee))
+    .filter(r=>!F.client||(r.p.client||'').trim()===F.client)
+    .filter(r=>!fq||(r.p.nom+' '+(r.p.client||'')).toLowerCase().includes(fq))
+    .map(r=>({...r,b:bilan(r.p.id)}))
     .filter(r=>r.b.ca||r.b.cout)
-    .sort((a,b)=>(b.b.ca||0)-(a.b.ca||0));
+    .filter(r=>!F.sous||(r.b.fiab==='ok'&&r.b.tx!=null&&r.b.tx<70)));
 
   const fiables=rows.filter(r=>r.b.fiab==='ok');
   const ca=fiables.reduce((s,r)=>s+r.b.ca,0);
@@ -428,7 +498,18 @@ function vueGlobale(){
   const marge=ca-cout;
   const sansDevis=rows.filter(r=>r.b.fiab==='ca-absent').length;
 
+  const opt=(v,l,cur)=>`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(l)}</option>`;
+  const nbSansAnnee=base.filter(r=>!r.y.a).length;
   $('#view').innerHTML=`
+  <div class="filtres">
+    <label>Année <select id="f-annee">${opt('','Toutes',F.annee)}${annees.map(a=>opt(a,a,F.annee)).join('')}${nbSansAnnee?opt('?','Sans date ('+nbSansAnnee+')',F.annee):''}</select></label>
+    <label>Client <select id="f-client">${opt('','Tous',F.client)}${clients.map(c=>opt(c,c,F.client)).join('')}</select></label>
+    <label>Trier par <select id="f-tri">${Object.entries(TRIS).map(([v,l])=>opt(v,l,F.tri)).join('')}</select></label>
+    <button class="btn" id="f-sens" title="Inverser l'ordre">${F.sens<0?'↓ décroissant':'↑ croissant'}</button>
+    <label class="chk"><input type="checkbox" id="f-sous"${F.sous?' checked':''}> sous l'objectif 70 %</label>
+    <button class="btn" id="f-raz">Réinitialiser</button>
+    <span class="compte">${rows.length} projet${rows.length>1?'s':''}</span>
+  </div>
   <div class="kpi">
     <div>CA retenu<span>${eur(ca)}</span></div>
     <div>Livrés sans total facturé<span class="${rows.filter(r=>estLivre(r.p)&&!r.b.surFacture).length?'warn':''}">${rows.filter(r=>estLivre(r.p)&&!r.b.surFacture).length}</span></div>
@@ -482,12 +563,12 @@ function vueGlobale(){
       </tbody></table></div>`;})()}
   <h2>Projets</h2>
   <div class="card"><table>
-    <thead><tr><th>Projet</th><th>Client</th><th>Statut</th>
-      <th class="n">CA</th><th class="n">Salariés</th><th class="n">Direction</th><th class="n">Externes</th><th class="n">Coût total</th><th class="n">Marge</th>
-      <th class="n">Taux</th><th style="width:90px">&nbsp;</th>
-      <th class="n" title="Jours retenus pour la rentabilité">Jours</th>
+    <thead><tr>${th('nom','Projet')}<th>Client</th><th>Statut</th>${th('fin','Fin','','Dernier mois de temps saisi (sinon devis, ou année déduite du nom)')}
+      ${th('ca','CA','n')}<th class="n">Salariés</th><th class="n">Direction</th><th class="n">Externes</th>${th('cout','Coût total','n')}${th('marge','Marge','n')}
+      ${th('tx','Taux','n')}<th style="width:90px">&nbsp;</th>
+      ${th('jours','Jours','n','Jours retenus pour la rentabilité')}
       <th class="n" title="Jours réellement saisis, si différent">dont saisis</th></tr></thead>
-    <tbody>${rows.map(({p,b})=>`
+    <tbody>${rows.map(({p,b,y})=>`
       <tr class="clik" data-id="${esc(p.id)}">
         <td>${esc(p.nom)}${p.proBono?'<span class="tag">pro bono</span>':''}${
    b.fiab==='ca-absent'?'<span class="tag a">sans devis</span>':
@@ -496,6 +577,7 @@ function vueGlobale(){
    (()=>{const x=detail(p.id);return (x.n&&x.couvert<0.9)?'<span class="tag">détail partiel</span>':'';})()}</td>
         <td class="mut">${esc(p.client||'—')}</td>
         <td class="st ${p.statut==='actif'?'encours':''}">${esc(STATUTS[p.statut]||p.statut)}</td>
+        <td class="n mut" title="${esc(y.src==='nom'?'année déduite du nom':y.src==='devis'?'date du dernier devis':y.src==='temps'?'dernier temps saisi':y.src==='saisie'?'année saisie':'')}">${y.fin?y.fin.slice(5,7)+'/'+y.fin.slice(2,4):(y.a?(y.src==='nom'?'~':'')+y.a:'—')}</td>
         <td class="n" title="${b.surFacture?'Total facturé — devis '+eur(b.vendu):'Devis'}">${b.ca?eur(b.ca):'—'}${b.surFacture?' <span class="tag">f</span>':''}</td>
         <td class="n mut">${b.interne?eur(b.interne):'—'}</td>
         <td class="n mut">${b.dir.cout?eur(b.dir.cout):'<span class="warn">—</span>'}</td>
@@ -506,9 +588,20 @@ function vueGlobale(){
         <td>${(b.tx==null||b.fiab!=='ok')?'':`<div class="bar"><i style="width:${Math.max(0,Math.min(100,b.tx))}%;background:var(--${b.tx<0?'neg':b.tx<30?'warn':'pos'})"></i></div>`}</td>
         <td class="n">${nb(b.conso.fact/8)}</td>
         <td class="n mut">${b.conso.brut!==b.conso.fact?nb(b.conso.brut/8):''}</td>
-      </tr>`).join('')||'<tr><td colspan="14" class="empty">Aucun projet.</td></tr>'}
+      </tr>`).join('')||'<tr><td colspan="15" class="empty">Aucun projet ne correspond aux filtres.</td></tr>'}
     </tbody></table></div>`;
   document.querySelectorAll('[data-grain]').forEach(b=>b.onclick=()=>{GRAIN=b.dataset.grain;render();});
+  const go=()=>{memo();render();};
+  $('#f-annee').onchange=e=>{F.annee=e.target.value;
+    if(F.annee&&fs==='actif'){fs='';fillFiltre();}          // une année entière : tous les statuts, pas seulement les actifs
+    go();};
+  $('#f-client').onchange=e=>{F.client=e.target.value;go();};
+  $('#f-tri').onchange=e=>{F.tri=e.target.value;F.sens=F.tri==='nom'?1:-1;go();};
+  $('#f-sens').onclick=()=>{F.sens=-F.sens;go();};
+  $('#f-sous').onchange=e=>{F.sous=e.target.checked;go();};
+  $('#f-raz').onclick=()=>{F={...F0};fs='actif';fq='';$('#q').value='';fillFiltre();go();};
+  document.querySelectorAll('th[data-tri]').forEach(h=>h.onclick=()=>{
+    const k=h.dataset.tri; if(F.tri===k) F.sens=-F.sens; else {F.tri=k;F.sens=k==='nom'?1:-1;} go();});
   document.querySelectorAll('[data-id]').forEach(tr=>tr.onclick=()=>{sel=tr.dataset.id;render();window.scrollTo(0,0);});
 }
 
@@ -720,7 +813,7 @@ $('#auth').onclick=async()=>{
     :'Connexion refusée : '+e.message,'err');}
 };
 $('#q').oninput=e=>{fq=e.target.value.toLowerCase();if(!sel)render();};
-$('#fs').onchange=e=>{fs=e.target.value;sel=null;render();};
+$('#fs').onchange=e=>{fs=e.target.value;sel=null;memo();render();};
 fillFiltre();
 status('Connexion…','');
 </script>
