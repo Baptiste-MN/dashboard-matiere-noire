@@ -99,7 +99,7 @@ th.tri{cursor:pointer;user-select:none} th.tri:hover{color:var(--ink)} th.tri.on
 <header>
   <h1>Rentabilité</h1>
   <span class="sub" id="me">…</span>
-  <nav class="onglets"><button class="ong on" data-vue="projets">Projets</button><button class="ong" data-vue="annees">Années à classer <span id="nb-cl"></span></button></nav>
+  <nav class="onglets"><button class="ong on" data-vue="projets">Projets</button><button class="ong" data-vue="parannee">Par année</button><button class="ong" data-vue="annees">Années à classer <span id="nb-cl"></span></button></nav>
   <span class="spacer"></span>
   <input id="q" placeholder="Rechercher un projet…" style="min-width:210px">
   <select id="fs"></select>
@@ -424,6 +424,50 @@ function vueAnnees(){
   };
 }
 
+/* ══════ vue « Par année » : un bilan par année, projets classés par rentabilité ══════ */
+let PA_ouvert=null;
+function vueParAnnee(){
+  _fin=null;
+  const L=Object.values(P).filter(p=>p&&p.id&&!p.archive&&p.statut!=='lead'&&p.statut!=='interne')
+    .map(p=>({p,y:anneeDe(p),b:bilan(p.id)})).filter(r=>r.b.ca||r.b.cout);
+  const G={}; L.forEach(r=>{const a=r.y.a||'Sans année';(G[a]=G[a]||[]).push(r);});
+  const ans=Object.keys(G).sort((a,b)=>a==='Sans année'?1:b==='Sans année'?-1:b.localeCompare(a));
+  if(PA_ouvert===null) PA_ouvert=ans[0]||'';
+  const tot=rs=>{const f=rs.filter(r=>r.b.fiab==='ok');const ca=f.reduce((s,r)=>s+r.b.ca,0),c=f.reduce((s,r)=>s+r.b.cout,0);
+    return {n:rs.length,nf:f.length,ca,c,m:ca-c,tx:ca?(ca-c)/ca*100:null,j:rs.reduce((s,r)=>s+r.b.conso.fact/8,0),
+      sous:f.filter(r=>r.b.tx!=null&&r.b.tx<70).length};};
+  const T=ans.map(a=>({a,...tot(G[a])}));
+  const lignes=a=>G[a].slice().sort((x,y)=>{const u=x.b.fiab==='ok'?x.b.tx:null,v=y.b.fiab==='ok'?y.b.tx:null;
+    if(u==null&&v==null)return 0; if(u==null)return 1; if(v==null)return -1; return v-u;});
+  $('#view').innerHTML=`
+  <h2>Rentabilité par année</h2>
+  <p class="hint">Année de fin de chaque projet (onglet « Années à classer »). Clique sur une année pour voir ses projets, classés du plus au moins rentable.
+    Les totaux ne comptent que les projets fiables (devis et coût connus), comme dans l'onglet Projets.</p>
+  <div class="card" style="margin-bottom:22px"><table>
+    <thead><tr><th>Année</th><th class="n">Projets</th><th class="n">CA retenu</th><th class="n">Coût total</th><th class="n">Marge brute</th><th class="n">Taux</th><th style="width:110px"></th><th class="n">Sous 70 %</th><th class="n">Jours retenus</th></tr></thead>
+    <tbody>${T.map(t=>`<tr class="clik${PA_ouvert===t.a?' on':''}" data-pa="${esc(t.a)}" style="${PA_ouvert===t.a?'background:var(--rule2);':''}">
+      <td><strong>${esc(t.a)}</strong></td><td class="n">${t.n}${t.nf<t.n?` <span class="mut">(${t.nf} fiables)</span>`:''}</td>
+      <td class="n">${eur(t.ca)}</td><td class="n">${eur(t.c)}</td><td class="n ${cls(t.tx)}">${eur(t.m)}</td>
+      <td class="n ${cls(t.tx)}"><strong>${pct(t.tx)}</strong></td>
+      <td>${t.tx==null?'':`<div class="bar"><i style="width:${Math.max(0,Math.min(100,t.tx))}%;background:var(--${t.tx<0?'neg':t.tx<70?'warn':'pos'})"></i></div>`}</td>
+      <td class="n ${t.sous?'warn':'mut'}">${t.sous}</td><td class="n mut">${nb(t.j,0)}</td></tr>`).join('')
+      ||'<tr><td colspan="9" class="empty">Aucun projet.</td></tr>'}</tbody></table></div>
+  ${PA_ouvert&&G[PA_ouvert]?`<h2>${esc(PA_ouvert)} — ${G[PA_ouvert].length} projet${G[PA_ouvert].length>1?'s':''}, du plus au moins rentable</h2>
+  <div class="card"><table>
+    <thead><tr><th class="n" style="width:36px">#</th><th>Projet</th><th>Client</th><th>Statut</th><th class="n">CA</th><th class="n">Coût total</th><th class="n">Marge</th><th class="n">Taux</th><th style="width:90px"></th><th class="n">Jours</th></tr></thead>
+    <tbody>${lignes(PA_ouvert).map(({p,b},i)=>`<tr class="clik" data-id="${esc(p.id)}">
+      <td class="n mut">${b.fiab==='ok'&&b.tx!=null?i+1:''}</td>
+      <td>${esc(p.nom)}${p.proBono?'<span class="tag">pro bono</span>':''}${b.fiab==='ca-absent'?'<span class="tag a">sans devis</span>':b.fiab==='cout-absent'?'<span class="tag a">coût hors période</span>':''}</td>
+      <td class="mut">${esc(p.client||'—')}</td><td class="st">${esc(STATUTS[p.statut]||p.statut)}</td>
+      <td class="n">${b.ca?eur(b.ca):'—'}${b.surFacture?' <span class="tag">f</span>':''}</td><td class="n">${eur(b.cout)}</td>
+      <td class="n ${cls(b.tx)}">${b.marge==null?'—':eur(b.marge)}</td>
+      <td class="n ${b.fiab==='ok'?cls(b.tx):'mut'}">${b.fiab==='ok'?pct(b.tx):'—'}</td>
+      <td>${(b.tx==null||b.fiab!=='ok')?'':`<div class="bar"><i style="width:${Math.max(0,Math.min(100,b.tx))}%;background:var(--${b.tx<0?'neg':b.tx<70?'warn':'pos'})"></i></div>`}</td>
+      <td class="n mut">${nb(b.conso.fact/8)}</td></tr>`).join('')}</tbody></table></div>`:''}`;
+  document.querySelectorAll('[data-pa]').forEach(tr=>tr.onclick=()=>{PA_ouvert=PA_ouvert===tr.dataset.pa?'':tr.dataset.pa;render();});
+  document.querySelectorAll('[data-id]').forEach(tr=>tr.onclick=()=>{VUE='projets';sel=tr.dataset.id;render();window.scrollTo(0,0);});
+}
+
 const TRIS={ca:'CA',tx:'Marge %',marge:'Marge €',cout:'Coût total',fin:'Date de fin',nom:'Nom',jours:'Jours'};
 function cleTri(r){
   switch(F.tri){
@@ -563,8 +607,9 @@ function render(){
   if(!user){$('#view').innerHTML='<div class="empty">Connectez-vous pour accéder aux données de rentabilité.</div>';return;}
   majCompteur();
   document.querySelectorAll('.ong').forEach(b=>b.classList.toggle('on',b.dataset.vue===VUE));
-  $('#q').style.display=$('#fs').style.display=VUE==='annees'?'none':'';
+  $('#q').style.display=$('#fs').style.display=VUE==='projets'?'':'none';
   if(VUE==='annees') return vueAnnees();
+  if(VUE==='parannee') return vueParAnnee();
   sel?vueProjet():vueGlobale();
 }
 document.querySelectorAll('.ong').forEach(b=>b.onclick=()=>{VUE=b.dataset.vue;sel=null;render();window.scrollTo(0,0);});
